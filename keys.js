@@ -24,14 +24,18 @@
 (function (global) {
   "use strict";
 
-  var PROVIDERS = ["assemblyai", "gemini", "groq", "claude"];
+  var PROVIDERS = ["assemblyai", "gemini", "groq", "claude",
+                   "elevenlabs", "openai", "azure", "googletts", "deepinfra"];
 
   var PATTERNS = [
     ["claude", /sk-ant-[A-Za-z0-9_-]{24,}/g],
     ["gemini", /AQ\.[A-Za-z0-9_.-]{20,}/g],        // new Auth key
     ["gemini", /AIza[0-9A-Za-z_-]{30,}/g],          // old Standard key
     ["groq", /gsk_[A-Za-z0-9]{30,}/g],
-    ["foreign", /sk-(?!ant-)[A-Za-z0-9_-]{20,}/g],
+    ["elevenlabs", /sk_[a-f0-9]{40,}/g],
+    ["openai", /sk-proj-[A-Za-z0-9_-]{20,}/g],
+    ["deepinfra", /[A-Za-z0-9]{32}(?=\s|$)/g],   // only ever via a heading
+    ["foreign", /sk-(?!ant-|proj-)[A-Za-z0-9_-]{20,}/g],
     ["assemblyai", /(?:^|[^0-9a-fA-F])([0-9a-f]{32})(?![0-9a-fA-F])/g]
   ];
 
@@ -39,7 +43,12 @@
     assemblyai: ["assemblyai", "assembly ai", "assembly", "aai"],
     gemini: ["gemini", "google ai", "googleai", "ai studio", "aistudio", "makersuite"],
     groq: ["groq"],
-    claude: ["claude", "anthropic"]
+    claude: ["claude", "anthropic"],
+    elevenlabs: ["elevenlabs", "eleven labs", "11labs", "xi-api"],
+    openai: ["openai", "open ai", "gpt"],
+    azure: ["azure", "microsoft", "speech service", "cognitive"],
+    googletts: ["google cloud tts", "googletts", "cloud tts", "texttospeech"],
+    deepinfra: ["deepinfra", "deep infra", "kokoro"]
   };
 
   function hint(line) {
@@ -76,13 +85,26 @@
         while ((m = rx.exec(line)) !== null) {
           var tok = m[1] !== undefined ? m[1] : m[0];
           if (prov === "foreign") { foreignCount++; continue; }
+          /* Three providers use shapeless keys: AssemblyAI's bare 32 hex,
+             Azure's identical 32 hex, and DeepInfra's 32 alphanumerics. A
+             shape cannot tell them apart, so only the file can: a heading
+             above, or the word on the line. AssemblyAI keeps the old
+             fallback of "a file that names nobody is a list of AssemblyAI
+             keys", because that is how these files have always looked. */
           if (prov === "assemblyai") {
+            if (ctx === "deepinfra") continue;
+            if (ctx === "azure") { /* same shape, different owner */ }
+            else {
             var ok = (ctx === "assemblyai") || (ctx === null && !labelled);
             if (!ok) continue;
+            }
           }
+          if (prov === "deepinfra" && ctx !== "deepinfra") continue;
           if (seen[tok]) continue;
+          var target = prov;
+          if (prov === "assemblyai" && ctx === "azure") target = "azure";
           seen[tok] = 1;
-          found[prov].push(tok);
+          found[target].push(tok);
         }
       });
     });
@@ -140,7 +162,7 @@
 
   function load() {
     if (store) return store;
-    store = readCookie() || { assemblyai: [], gemini: [], groq: [], claude: [] };
+    store = readCookie() || {};
     PROVIDERS.forEach(function (p) { if (!store[p]) store[p] = []; });
     return store;
   }
@@ -186,6 +208,6 @@
     importText: importText,
     first: first,
     cookiesEnabled: cookiesEnabled,
-    clearAll: function () { store = { assemblyai: [], gemini: [], groq: [], claude: [] }; save(); }
+    clearAll: function () { store = {}; PROVIDERS.forEach(function (p) { store[p] = []; }); save(); }
   };
 })(window);

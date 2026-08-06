@@ -21,7 +21,56 @@ Nothing to install. Your keys stay on your own machine.
    to the transcribe tab.
 
 For reading you need no keys at all. Paste text into the **paste** tab and it
-starts speaking immediately.
+starts speaking immediately in your computer's own voice. Better voices are one
+click away if you have a key — see below.
+
+---
+
+## Voices: eight providers, four free and four premium
+
+The reader speaks with your computer's own voice by default: no key, no
+network, no cost. Pick a different provider at the top of the **text** tab and
+load a key to upgrade.
+
+Each one was chosen against three tests rather than reputation.
+
+**Does it work from a browser at all?** Every provider here was checked with a
+real CORS preflight from this site. Hugging Face's inference API and Replicate
+send no allow-origin header, so a page cannot call them however good they are.
+They are not listed.
+
+**Does it speak Croatian?** Several of 2026's favourites — Cartesia, Deepgram
+Aura — are English-first. They are excellent and they are not here.
+
+**Is it honestly in its category?** "Free" means a real free tier or open
+weights, not a trial.
+
+### Free
+
+| | why it is here | Croatian |
+|---|---|---|
+| **Browser** *(default)* | no key, offline, and the only engine that reports each word exactly as spoken | if your OS has a Croatian voice |
+| **Gemini TTS** | Google's free tier, expressive, and the same key the grammar buttons use | not listed; it will try |
+| **Groq PlayAI** | a genuinely free tier and the fastest of them all | no |
+| **DeepInfra Kokoro** | Kokoro-82M, open weights, pennies an hour | no |
+
+### Premium
+
+| | why it is here | Croatian |
+|---|---|---|
+| **Azure Speech** | **Gabrijela and Srecko — the same voices the desktop app uses**, because edge-tts *is* this service. 140+ languages, cheapest premium option | **yes, two native voices** |
+| **ElevenLabs** | the most expressive voices made, 70+ languages | **yes** |
+| **OpenAI** | 50+ languages, and you describe how to read rather than marking up text | yes, English-tuned |
+| **Google Cloud TTS** | native Croatian neural voices, 1M free characters a month | **yes** |
+
+**If you read Croatian, use Azure.** It is the same voice you already know from
+the desktop app, and it is the cheapest of the four.
+
+**One honest limit.** Only the browser engine reports when each word is
+actually spoken. API voices arrive as finished audio, so words are placed
+against the clip's duration — accurate to about a word, and the interface says
+"word timing estimated" when that is what you are getting. The desktop build
+reads the waveform and lands within 8 ms.
 
 ---
 
@@ -58,15 +107,29 @@ invoices, URLs and prose in the same file are all fine.
 ```
 assemblyai
   3d6bffd8aa11bb22cc33dd44ee55ae3e
-  c39afafa1122334455667788990033e5
 
 gemini
   AQ.Ab8RN6JxKqWvT2mHy...
-  AIzaSyA1b2C3d4E5f6G7h8...
+
+azure
+  aabbccddeeff00112233445566778899
+
+elevenlabs
+  sk_0123456789abcdef...
+
+openai
+  sk-proj-AbCdEfGh...
 
 groq
   gsk_kEsY...
+
+deepinfra
+  ZyXwVuTsRqPoNmLkJiHgFeDcBa0123456
 ```
+
+Nine providers are recognised. **Azure and AssemblyAI keys are the same shape**
+— 32 hex characters — so nothing but the heading can tell them apart. Keep
+those two under headings and everything else sorts itself out.
 
 Headings are optional when the keys carry a recognisable prefix.
 

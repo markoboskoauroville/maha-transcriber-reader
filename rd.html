@@ -19,6 +19,14 @@
   <hr class="rule">
 
   <div class="pane active" id="pane-rdtext">
+    <div class="lbl">voice provider</div>
+    <div class="row wrap" id="provFree"></div>
+    <div class="row wrap" id="provPrem"></div>
+    <div class="note" id="provNote"></div>
+    <label class="wide outline" for="keyFile" id="keyBtn" style="display:none">LOAD KEYS FROM FILE</label>
+    <input type="file" id="keyFile" accept=".txt,.text,.md,.csv,.json,.env,.log,text/*" hidden>
+    <div class="msg" id="keyMsg"></div>
+    <div class="lbl">voice</div>
     <div class="langs voices" id="voiceRow"></div>
     <div class="cprow">
       <button class="mini" data-paste="rdIn">paste</button>
@@ -62,6 +70,7 @@
 </div>
 
 <script src="keys.js"></script>
+<script src="tts.js"></script>
 <script src="app.js"></script>
 <script>
 "use strict";
@@ -87,33 +96,52 @@
 =========================================================================== */
 var S = { pane: "rdtext", home: "rdtext" };
 var R = { text: "", sents: [], idx: 0, playing: false, editing: false,
-          voice: null, rate: 1.0, voices: [] };
+          voice: null, rate: 1.0, voices: [], prov: "browser",
+          audio: null, cache: {}, raf: 0, lastW: -1 };
 var LIB = "maha_library";
 
 /* ------------------------------------------------------------- voices --- */
+function prov() { return MahaTTS.providers[R.prov] || MahaTTS.providers.browser; }
+
 function loadVoices() {
-  var all = window.speechSynthesis ? speechSynthesis.getVoices() : [];
-  /* Croatian and English only, the same pair the desktop build offers. */
-  var want = all.filter(function (v) {
-    var l = (v.lang || "").toLowerCase();
-    return l.indexOf("hr") === 0 || l.indexOf("en") === 0;
-  });
-  var hr = want.filter(function (v) { return (v.lang || "").toLowerCase().indexOf("hr") === 0; });
-  var en = want.filter(function (v) { return (v.lang || "").toLowerCase().indexOf("en") === 0; });
-  R.voices = hr.slice(0, 2).concat(en.slice(0, 3));
-  if (!R.voice && R.voices.length) R.voice = R.voices[0].name;
+  var p = prov();
+  R.voices = p.voices() || [];
+  var have = R.voices.some(function (v) { return v.id === R.voice; });
+  if (!have) R.voice = R.voices.length ? R.voices[0].id : null;
   renderVoices();
 }
 
+function renderProviders() {
+  function row(id, list) {
+    var c = $(id); if (!c) return;
+    c.innerHTML = list.map(function (k) {
+      var p = MahaTTS.providers[k];
+      var ready = !p.key || !!MahaKeys.first(k);
+      return '<button class="pill' + (R.prov === k ? " on" : "") +
+        '" data-act="prov" data-id="' + k + '">' + esc(p.label) +
+        (p.key && !ready ? " \u00b7 key?" : "") + "</button>";
+    }).join("");
+  }
+  row("provFree", MahaTTS.free);
+  row("provPrem", MahaTTS.premium);
+  var p = prov();
+  var n = $("provNote");
+  if (n) n.innerHTML = esc(p.note) + "<br><b>croatian:</b> " + esc(p.croatian) +
+    (p.key ? "" : "<br>no key needed");
+  var kb = $("keyBtn");
+  if (kb) kb.style.display = (p.key && !MahaKeys.first(R.prov)) ? "flex" : "none";
+}
+
 function renderVoices() {
+  renderProviders();
   var html = R.voices.length
     ? R.voices.map(function (v) {
-        var tag = (v.lang || "").toLowerCase().indexOf("hr") === 0 ? "HR" : "EN";
-        return '<button class="pill' + (v.name === R.voice ? " on" : "") +
-               '" data-act="voice" data-id="' + esc(v.name) + '">' +
-               tag + " " + esc(v.name.replace(/\s*\(.*\)\s*/, "").slice(0, 14)) + "</button>";
+        return '<button class="pill' + (v.id === R.voice ? " on" : "") +
+               '" data-act="voice" data-id="' + esc(v.id) + '">' + esc(v.label) + "</button>";
       }).join("")
-    : '<div class="empty">this browser reports no Croatian or English voices</div>';
+    : '<div class="empty">' + (R.prov === "browser"
+        ? "this browser reports no Croatian or English voices"
+        : "no voices") + "</div>";
   ["voiceRow", "voiceRow2"].forEach(function (id) {
     var e = $(id); if (e) e.innerHTML = html;
   });
@@ -122,11 +150,10 @@ function renderVoices() {
   }), String(R.rate), "speed");
 }
 
-function voiceObj() {
-  for (var i = 0; i < R.voices.length; i++) {
-    if (R.voices[i].name === R.voice) return R.voices[i];
-  }
-  return R.voices[0] || null;
+function browserVoice() {
+  var all = window.speechSynthesis ? speechSynthesis.getVoices() : [];
+  for (var i = 0; i < all.length; i++) if (all[i].name === R.voice) return all[i];
+  return all[0] || null;
 }
 
 /* ------------------------------------------------------------ reading --- */
@@ -166,13 +193,14 @@ function paint() {
 }
 
 function speakFrom(i) {
-  if (!window.speechSynthesis) return msg("rdRMsg", "this browser has no speech engine", "err");
   if (i < 0 || i >= R.sents.length) { stop(); return; }
-  speechSynthesis.cancel();
   R.idx = i; paint(); wrap(i);
+  if (R.prov !== "browser") return speakApi(i);
 
+  if (!window.speechSynthesis) return msg("rdRMsg", "this browser has no speech engine", "err");
+  speechSynthesis.cancel();
   var u = new SpeechSynthesisUtterance(R.sents[i]);
-  var v = voiceObj();
+  var v = browserVoice();
   if (v) { u.voice = v; u.lang = v.lang; }
   u.rate = R.rate;
 
@@ -198,8 +226,67 @@ function speakFrom(i) {
   speechSynthesis.speak(u);
 }
 
+/* An API voice arrives as a finished audio file, so the words are placed
+   against its duration rather than reported by the engine. Accurate to about
+   a word; the browser engine and the desktop build are exact. */
+async function speakApi(i) {
+  var p = prov();
+  var key = MahaKeys.first(R.prov);
+  if (p.key && !key) { msg("rdRMsg", "no " + p.label + " key, load one above", "err"); return stop(); }
+  var ck = R.prov + "|" + R.voice + "|" + i;
+  msg("rdRMsg", spin() + " " + p.label);
+  try {
+    if (!R.cache[ck]) {
+      var blob = await p.synth(R.sents[i], R.voice, key, { region: p.region });
+      R.cache[ck] = URL.createObjectURL(blob);
+    }
+  } catch (e) {
+    msg("rdRMsg", p.label + ": " + e.message, "err");
+    return stop();
+  }
+  if (!R.audio) {
+    R.audio = new Audio();
+    R.audio.addEventListener("ended", function () { if (R.playing) speakFrom(R.idx + 1); });
+  }
+  R.audio.src = R.cache[ck];
+  R.audio.playbackRate = R.rate;
+  var times = null;
+  R.audio.onloadedmetadata = function () {
+    times = MahaTTS.estimateWordTimes(R.sents[R.idx], R.audio.duration || 0);
+  };
+  R.playing = true;
+  var b = $("rdPlay"); if (b) b.textContent = "PAUSE";
+  msg("rdRMsg", p.label + "  \u00b7  word timing estimated", "ok");
+  try { await R.audio.play(); } catch (e) { msg("rdRMsg", "playback blocked, press PLAY", "err"); }
+
+  cancelAnimationFrame(R.raf);
+  (function follow() {
+    R.raf = requestAnimationFrame(follow);
+    if (!R.playing || !times || !times.length) return;
+    var t = R.audio.currentTime, hit = -1;
+    for (var k = 0; k < times.length; k++) { if (times[k].t <= t) hit = k; else break; }
+    if (hit === R.lastW) return;
+    var prev = $("w" + R.idx + "_" + (times[R.lastW] ? times[R.lastW].s : -1));
+    if (prev) prev.classList.remove("now");
+    var cur = hit >= 0 ? $("w" + R.idx + "_" + times[hit].s) : null;
+    if (cur) cur.classList.add("now");
+    R.lastW = hit;
+  })();
+  /* prefetch the next sentence so there is no gap */
+  if (i + 1 < R.sents.length) {
+    var nk = R.prov + "|" + R.voice + "|" + (i + 1);
+    if (!R.cache[nk] && p.synth) {
+      p.synth(R.sents[i + 1], R.voice, key, { region: p.region })
+        .then(function (b2) { R.cache[nk] = URL.createObjectURL(b2); })
+        .catch(function () {});
+    }
+  }
+}
+
 function stop() {
   R.playing = false;
+  cancelAnimationFrame(R.raf);
+  if (R.audio) { try { R.audio.pause(); } catch (e) {} }
   if (window.speechSynthesis) speechSynthesis.cancel();
   $$(".w.now").forEach(function (e) { e.classList.remove("now"); });
   var b = $("rdPlay"); if (b) b.textContent = "PLAY";
@@ -330,7 +417,12 @@ var ACT = {
 
 function act(el) {
   var a = el.dataset.act, id = el.dataset.id;
-  if (a === "voice") { R.voice = id; renderVoices();
+  if (a === "prov") {
+    R.prov = id; R.cache = {}; R.lastW = -1;
+    stop(); loadVoices();
+    return;
+  }
+  if (a === "voice") { R.voice = id; R.cache = {}; renderVoices();
     if (R.playing) { stop(); speakFrom(R.idx); } return; }
   if (a === "speed") { R.rate = parseFloat(id); renderVoices();
     if (R.playing) { stop(); speakFrom(R.idx); } return; }
@@ -356,6 +448,21 @@ window.addEventListener("message", function (ev) {
 
 function boot() {
   wireCommon(S, ACT, act);
+  var kf = $("keyFile");
+  if (kf) kf.addEventListener("change", function () {
+    var f = (kf.files || [])[0]; if (!f) return;
+    var rd = new FileReader();
+    rd.onload = function () {
+      var res = MahaKeys.importText(String(rd.result || ""));
+      var n = Object.keys(res.added).reduce(function (a, k) { return a + res.added[k]; }, 0);
+      var parts = Object.keys(res.added).map(function (k) { return res.added[k] + " " + k; });
+      var t = n ? "added " + parts.join(", ") : "no new keys in that file";
+      if (!res.stored) t += "\ncookies are off, these will be forgotten on reload";
+      msg("keyMsg", esc(t), n ? "ok" : "");
+      renderProviders();
+    };
+    rd.readAsText(f); kf.value = "";
+  });
   loadVoices();
   if (window.speechSynthesis) speechSynthesis.onvoiceschanged = loadVoices;
   rdLibrary();
