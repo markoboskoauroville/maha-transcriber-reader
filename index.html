@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="icon.svg">
+<title>Ma/Ba</title>
+<style>
+:root{
+  --bg:#05070a; --unit:#090c11; --card:#0e131a; --line:#1a2430;
+  --amber:#f5a623; --prose:#ece0c4; --dim:#8b8067;
+  --mono:ui-monospace,"JetBrains Mono","SF Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--prose);
+  font-family:var(--mono);overflow:hidden}
+.bar{display:flex;align-items:center;gap:8px;padding:8px 10px;
+  border-bottom:1px solid var(--line);background:var(--unit)}
+.pill{background:var(--card);border:1px solid var(--line);color:var(--dim);
+  font-family:var(--mono);font-size:11px;letter-spacing:.1em;font-weight:700;
+  padding:0 14px;height:34px;border-radius:999px;cursor:pointer;
+  display:inline-flex;align-items:center}
+.pill.on{background:var(--amber);border-color:var(--amber);color:#1a1204}
+.sp{flex:1}
+.frames{display:flex;height:calc(100% - 51px);width:100%}
+/* swapping is a flex-direction flip: neither frame reloads, so a recording in
+   progress on one side and a sentence playing on the other both survive it */
+body.swapped .frames{flex-direction:row-reverse}
+.fr{flex:1 1 0;min-width:0;height:100%;border:0;display:block;background:var(--bg)}
+.fr.hidden{display:none}
+body.split .fr+.fr{border-left:1px solid var(--line)}
+@media (max-width:820px){
+  body.split .frames{flex-direction:column}
+  body.split.swapped .frames{flex-direction:column-reverse}
+  body.split .fr{height:50%}
+  body.split .fr+.fr{border-left:0;border-top:1px solid var(--line)}
+}
+</style>
+</head>
+<body>
+<!-- ---------------------------------------------------------------------------
+  The shell, and deliberately almost nothing else.
+
+  Each app is a whole separate document in its own frame. That is the point:
+  two documents cannot leak styles, element ids or scripts into one another,
+  which is exactly what went wrong when both halves shared one page. The shell
+  only decides which frames are visible and carries text between them.
+---------------------------------------------------------------------------- -->
+<div class="bar">
+  <button class="pill" data-app="tx">TRANSCRIBE</button>
+  <button class="pill" data-app="rd">READ</button>
+  <span class="sp"></span>
+  <button class="pill" data-layout="split">SPLIT</button>
+  <button class="pill" data-layout="tabs">TABS</button>
+  <button class="pill" id="swapBtn" title="put the reader first">SWAP</button>
+</div>
+<div class="frames">
+  <iframe class="fr" id="frTx" src="tx.html" title="Transcribe"></iframe>
+  <iframe class="fr" id="frRd" src="rd.html" title="Read"></iframe>
+</div>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const S = { layout: "split", app: "tx", swapped: false };
+
+function apply() {
+  const split = S.layout === "split";
+  document.body.classList.toggle("split", split);
+  $("frTx").classList.toggle("hidden", !split && S.app !== "tx");
+  $("frRd").classList.toggle("hidden", !split && S.app !== "rd");
+  document.querySelectorAll("[data-layout]").forEach(b =>
+    b.classList.toggle("on", b.dataset.layout === S.layout));
+  document.querySelectorAll("[data-app]").forEach(b =>
+    b.classList.toggle("on", !split && b.dataset.app === S.app));
+  document.body.classList.toggle("swapped", S.swapped);
+  const sw = document.getElementById("swapBtn");
+  if (sw) sw.classList.toggle("on", S.swapped);
+}
+
+document.addEventListener("click", (ev) => {
+  const t = ev.target.closest("button"); if (!t) return;
+  if (t.id === "swapBtn") {
+    S.swapped = !S.swapped; apply();
+    try { localStorage.setItem("maha_swapped", S.swapped ? "1" : "0"); } catch (e) {}
+    return;
+  }
+  if (t.dataset.layout) {
+    S.layout = t.dataset.layout; apply();
+    try { localStorage.setItem("maha_layout", S.layout); } catch (e) {}
+    return;
+  }
+  if (t.dataset.app) {
+    S.app = t.dataset.app;
+    if (S.layout === "split") { S.layout = "tabs"; }
+    apply();
+  }
+});
+
+/* the transcribe frame asks the shell to hand text to the reader frame */
+window.addEventListener("message", (ev) => {
+  if (ev.origin !== location.origin) return;
+  const d = ev.data || {};
+  if (d.maha !== "toReader") return;
+  const rd = $("frRd");
+  if (rd && rd.contentWindow) rd.contentWindow.postMessage(d, location.origin);
+  if (S.layout !== "split") { S.app = "rd"; apply(); }
+});
+
+try {
+  S.layout = localStorage.getItem("maha_layout") || "split";
+  S.swapped = localStorage.getItem("maha_swapped") === "1";
+} catch (e) {}
+apply();
+</script>
+</body>
+</html>

@@ -1,0 +1,496 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="icon.svg">
+<title>Ma/Ba</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body class="anim">
+<div class="unit">
+
+  <div class="top">
+    <div style="display:flex;gap:8px">
+      <button class="pill" data-mode="multi">MULTIPLE</button>
+      <button class="pill on" data-mode="single">SINGLE</button>
+    </div>
+    <button class="gear" id="gearBtn" aria-label="settings">&#9881;</button>
+  </div>
+
+  <div class="tabs">
+    <button class="pill rec on" id="recPill">REC</button>
+    <button class="pill" data-pane="transcribe">transcribe</button>
+    <button class="pill" data-pane="translate">translate</button>
+  </div>
+  <hr class="rule">
+
+  <div class="offline" id="cookieWarn">
+    Cookies are switched off, so your keys will be forgotten the moment you
+    reload. Allow cookies for this site and load the key file again.
+  </div>
+
+  <!-- REC -->
+  <div class="pane active" id="pane-rec">
+    <div class="langs">
+      <button class="pill" data-lang="hr">HR</button>
+      <button class="pill" data-lang="en">EN</button>
+      <button class="pill on" data-lang="auto">AUTO</button>
+    </div>
+    <div class="clock" id="clock">00:00<small>.0</small></div>
+    <canvas id="scope" width="760" height="104"></canvas>
+    <div class="xwrap">
+      <button class="xbtn" id="cancelBtn" title="discard this recording" disabled>&#10005;</button>
+    </div>
+    <div class="msg" id="recMsg"></div>
+    <div class="note" id="sessionNote"></div>
+  </div>
+
+  <!-- TRANSCRIBE -->
+  <div class="pane" id="pane-transcribe">
+    <div class="langs">
+      <button class="pill" data-lang="hr">HR</button>
+      <button class="pill" data-lang="en">EN</button>
+      <button class="pill on" data-lang="auto">AUTO</button>
+    </div>
+    <label class="wide outline" for="fileInput">CHOOSE FILE</label>
+    <input type="file" id="fileInput" accept="audio/*,video/*" hidden>
+    <button class="wide" id="fileGoBtn">TRANSCRIBE</button>
+    <div class="msg" id="fileMsg"></div>
+
+    <div class="cprow">
+      <button class="mini" data-paste="srcText">paste</button>
+      <button class="cp" id="cpSrc">CP</button>
+      <button class="mini danger" data-clear="srcText">clear</button>
+    </div>
+    <textarea id="srcText" placeholder="transcript will appear here" spellcheck="false"></textarea>
+
+    <div class="pair">
+      <button class="wide solid" id="btnGrammar">GRAMMAR</button>
+      <button class="wide solid" id="btnReshape">RE-SHAPE</button>
+    </div>
+    <button class="wide outline" id="toReader">SEND TO READER &#8594;</button>
+
+    <div class="cprow">
+      <button class="mini" data-paste="outText">paste</button>
+      <button class="cp" id="cpOut">CP</button>
+      <button class="mini danger" data-clear="outText">clear</button>
+    </div>
+    <textarea id="outText" placeholder="corrected text will appear here" spellcheck="false"></textarea>
+    <div class="msg" id="textMsg"></div>
+  </div>
+
+  <!-- TRANSLATE -->
+  <div class="pane" id="pane-translate">
+    <div class="langs" id="toRow">
+      <button class="pill" data-to="Croatian">HR</button>
+      <button class="pill on" data-to="English">EN</button>
+      <button class="pill" data-to="German">DE</button>
+    </div>
+    <div class="cprow right">
+      <button class="mini" data-paste="trIn">paste</button>
+      <button class="mini danger" data-clear="trIn">clear</button>
+    </div>
+    <textarea id="trIn" placeholder="text to translate" spellcheck="false"></textarea>
+    <button class="wide solid" id="btnTranslate">TRANSLATE</button>
+    <div class="cprow">
+      <button class="mini" data-paste="trOut">paste</button>
+      <button class="cp" id="cpTr">CP</button>
+      <button class="mini danger" data-clear="trOut">clear</button>
+    </div>
+    <textarea id="trOut" placeholder="translation will appear here" spellcheck="false"></textarea>
+    <div class="msg" id="trMsg"></div>
+  </div>
+
+  <!-- SETTINGS -->
+  <div class="pane" id="pane-settings">
+    <div class="lbl mid">settings</div>
+
+    <!-- the first thing on the page, because nothing else works without it -->
+    <div class="lbl">api keys</div>
+    <label class="wide outline" for="keyFile">LOAD KEYS FROM FILE</label>
+    <input type="file" id="keyFile" accept=".txt,.text,.md,.csv,.json,.env,.log,text/*" hidden>
+    <div class="note">Any text file from your own disk. The keys are lifted out
+      of it, sorted by provider automatically, and everything else is ignored.
+      They stay in a cookie on this device and are never uploaded anywhere
+      except to the provider they belong to.</div>
+    <div class="pair">
+      <button class="wide" id="btnTestAll">TEST ALL</button>
+      <button class="wide danger" id="btnForget">FORGET KEYS</button>
+    </div>
+    <div class="msg" id="keyMsg"></div>
+    <div id="keyGroups"></div>
+
+    <div class="lbl">assemblyai transcription model</div>
+    <div class="row" id="aaiModelRow"></div>
+    <div class="note" id="aaiNote"></div>
+
+    <div class="lbl">reshape and grammar model</div>
+    <div class="row" id="gemRow"></div>
+
+    <div class="foot" id="setFoot"></div>
+  </div>
+
+</div>
+
+<script src="keys.js"></script>
+<script src="app.js"></script>
+<script>
+"use strict";
+/* ===========================================================================
+   Transcribe, in the browser and nothing else.
+
+   The desktop build has a Python process to lean on: ffmpeg to shrink the
+   audio, a queue that survives restarts, a database. A static page has none of
+   that, so two things are different and it is worth being plain about them.
+
+   Audio is uploaded as recorded. MediaRecorder already gives Opus in a WebM
+   container, which is the same codec the desktop build transcodes *to*, so the
+   size difference is small — but there is no downsampling to 16 kHz here, and
+   no way to add it without shipping a WASM ffmpeg. The audio setting is gone
+   from Settings for that reason: an option that cannot do anything is worse
+   than no option.
+
+   There is no queue. If the network dies mid-upload the job fails and you
+   press transcribe again. The desktop build is the one to use for long days.
+=========================================================================== */
+var S = { pane: "rec", lang: "auto", to: "English", mode: "single",
+          session: [], pending: null, model: "auto" };
+
+var AAI = "https://api.assemblyai.com/v2";
+var U35 = ["en","es","fr","de","it","pt","ar","da","nl","fi",
+           "he","hi","ja","zh","no","sv","tr","vi"];
+
+/* AssemblyAI takes a priority list, not one model name, and routes per
+   language. Universal-3.5 Pro covers 18 languages and Croatian is not one of
+   them, so forcing it on Croatian audio is rejected outright rather than
+   quietly downgraded. */
+function speechModels(lang) {
+  if (S.model !== "auto") {
+    return S.model === "universal-2" ? ["universal-2"]
+                                     : [S.model, "universal-2"];
+  }
+  if (lang === "auto") return ["universal-3-5-pro", "universal-2"];
+  return U35.indexOf(String(lang).split("-")[0]) >= 0
+    ? ["universal-3-5-pro", "universal-2"] : ["universal-2"];
+}
+
+/* ---------------------------------------------------------- recording --- */
+var rec = { on: false, media: null, chunks: [], t0: 0, tick: null,
+            ctx: null, ana: null, send: true };
+
+function clockTxt(ms) {
+  var s = ms / 1000;
+  return String(Math.floor(s / 60)).padStart(2, "0") + ":" +
+    String(Math.floor(s % 60)).padStart(2, "0") +
+    "<small>." + Math.floor((s * 10) % 10) + "</small>";
+}
+
+function recPress() { rec.on ? stopRec(true) : (showPane("rec"), startRec()); }
+
+async function startRec() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia)
+    return msg("recMsg", "this browser will not open the microphone", "err");
+  if (!MahaKeys.first("assemblyai"))
+    return msg("recMsg", "no assemblyai key yet, load one in settings", "err");
+  var st;
+  try {
+    st = await navigator.mediaDevices.getUserMedia({
+      audio: { channelCount: 1, echoCancellation: false,
+               noiseSuppression: false, autoGainControl: false } });
+  } catch (e) { return msg("recMsg", "microphone refused: " + e.message, "err"); }
+
+  var mime = "";
+  ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"]
+    .forEach(function (m) {
+      if (!mime && window.MediaRecorder && MediaRecorder.isTypeSupported(m)) mime = m;
+    });
+  rec.media = new MediaRecorder(st, mime ? { mimeType: mime, audioBitsPerSecond: 64000 } : undefined);
+  rec.chunks = [];
+  rec.media.ondataavailable = function (e) { if (e.data && e.data.size) rec.chunks.push(e.data); };
+  rec.media.onstop = function () { endRec(st, rec.media.mimeType || mime || "audio/webm"); };
+  rec.media.start(1000);
+  try {
+    rec.ctx = new (window.AudioContext || window.webkitAudioContext)();
+    rec.ana = rec.ctx.createAnalyser(); rec.ana.fftSize = 1024;
+    rec.ctx.createMediaStreamSource(st).connect(rec.ana);
+  } catch (e) { rec.ana = null; }
+
+  rec.on = true; rec.send = true; rec.t0 = performance.now();
+  rec.tick = setInterval(function () {
+    var ms = performance.now() - rec.t0;
+    var c = $("clock"); if (c) c.innerHTML = clockTxt(ms);
+    var p = $("recPill");
+    if (p) p.textContent = fT(ms / 1000);
+  }, 60);
+  var p = $("recPill");
+  if (p) { p.classList.remove("on"); p.classList.add("live"); p.textContent = "00:00"; }
+  var x = $("cancelBtn"); if (x) x.disabled = false;
+  msg("recMsg", "");
+}
+
+function stopRec(send) {
+  rec.send = !!send; rec.on = false;
+  clearInterval(rec.tick); rec.tick = null;
+  if (rec.media && rec.media.state !== "inactive") rec.media.stop();
+}
+
+async function endRec(st, mime) {
+  st.getTracks().forEach(function (t) { t.stop(); });
+  if (rec.ctx) { try { rec.ctx.close(); } catch (e) {} rec.ctx = null; rec.ana = null; }
+  var p = $("recPill");
+  if (p) { p.classList.remove("live"); p.textContent = "REC";
+           p.classList.toggle("on", S.pane === "rec"); }
+  var x = $("cancelBtn"); if (x) x.disabled = true;
+  var c = $("clock"); if (c) c.innerHTML = clockTxt(0);
+  var blob = new Blob(rec.chunks, { type: mime });
+  rec.chunks = [];
+  if (!rec.send) return msg("recMsg", "recording discarded");
+  if (!blob.size) return msg("recMsg", "nothing was recorded", "err");
+  await transcribe(blob, "recMsg", true);
+}
+
+/* -------------------------------------------------------- assemblyai ---- */
+async function transcribe(blob, mid, jump) {
+  var key = MahaKeys.first("assemblyai");
+  if (!key) return msg(mid, "no assemblyai key, load one in settings", "err");
+  msg(mid, spin() + " uploading " + fB(blob.size));
+  try {
+    var up = await fetch(AAI + "/upload", {
+      method: "POST",
+      headers: { authorization: key, "content-type": "application/octet-stream" },
+      body: blob });
+    if (!up.ok) throw new Error(up.status === 401 ? "key rejected" : "upload failed " + up.status);
+    var uj = await up.json();
+
+    msg(mid, spin() + " starting");
+    var body = { audio_url: uj.upload_url, speech_models: speechModels(S.lang) };
+    if (S.lang === "auto") body.language_detection = true;
+    else body.language_code = S.lang;
+    var tr = await fetch(AAI + "/transcript", {
+      method: "POST",
+      headers: { authorization: key, "content-type": "application/json" },
+      body: JSON.stringify(body) });
+    var tj = await tr.json();
+    if (!tr.ok || !tj.id) throw new Error(tj.error || "could not start");
+
+    var t0 = Date.now();
+    for (;;) {
+      await new Promise(function (r) { setTimeout(r, 1500); });
+      var pr = await fetch(AAI + "/transcript/" + tj.id, { headers: { authorization: key } });
+      var pj = await pr.json();
+      if (pj.status === "completed") {
+        var box = $("srcText");
+        if (box) box.value = (S.mode === "single" || !box.value)
+          ? (pj.text || "") : (box.value + "\n\n" + (pj.text || ""));
+        msg(mid, "done  \u00B7  " + (pj.speech_model_used || ""), "ok");
+        if (jump) showPane("transcribe");
+        return;
+      }
+      if (pj.status === "error") throw new Error(pj.error || "transcription failed");
+      msg(mid, spin() + " transcribing  \u00B7  " +
+          Math.round((Date.now() - t0) / 1000) + "s");
+    }
+  } catch (e) { msg(mid, e.message, "err"); }
+}
+
+/* ------------------------------------------------------------ gemini ---- */
+var GEM_MODEL = "gemini-2.5-flash";
+var PROMPTS = {
+  grammar: "Correct only the grammar, spelling and punctuation of the text below. Do not rephrase or rearrange. Keep the original language. Reply with the corrected text only.\n\n",
+  reshape: "Rewrite the text below so it flows well. Remove repetition and merge it into one clear text. Write as a human would, no dashes, bullets or headings. Keep the original language. Reply with the rewritten text only.\n\n"
+};
+
+async function gemini(prompt, mid) {
+  var key = MahaKeys.first("gemini");
+  if (!key) { msg(mid, "no gemini key, load one in settings", "err"); return null; }
+  var url = "https://generativelanguage.googleapis.com/v1beta/models/" +
+            GEM_MODEL + ":generateContent?key=" + encodeURIComponent(key);
+  var r = await fetch(url, {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }],
+                           generationConfig: { temperature: 0.2 } }) });
+  var j = await r.json();
+  if (!r.ok) {
+    msg(mid, (j.error && j.error.message) || ("HTTP " + r.status), "err");
+    return null;
+  }
+  try { return j.candidates[0].content.parts[0].text; }
+  catch (e) { msg(mid, "empty reply", "err"); return null; }
+}
+
+async function textJob(task, srcId, dstId, mid, extra) {
+  var src = $(srcId), dst = $(dstId);
+  if (!src || !src.value.trim()) return msg(mid, "nothing to work on", "err");
+  msg(mid, spin() + " " + task);
+  var prompt = task === "translate"
+    ? "Translate the text below into " + (extra || "English") +
+      ". Reply with the translation only.\n\n" + src.value
+    : PROMPTS[task] + src.value;
+  var out = await gemini(prompt, mid);
+  if (out === null) return;
+  if (dst) dst.value = out;
+  msg(mid, task + " done", "ok");
+}
+
+/* ---------------------------------------------------------- settings ---- */
+var PROV_TITLE = { assemblyai: "assemblyai", gemini: "gemini",
+                   groq: "groq", claude: "claude" };
+
+function renderKeys() {
+  var box = $("keyGroups"); if (!box) return;
+  var d = MahaKeys.load(), html = "";
+  MahaKeys.PROVIDERS.forEach(function (p) {
+    var list = d[p] || [];
+    if (!list.length) return;
+    html += '<div class="grp">' + esc(PROV_TITLE[p]) + "</div>";
+    list.forEach(function (k, i) {
+      var flag = k.ok === true ? '<span class="kx ok">works</span>'
+               : k.ok === false ? '<span class="kx bad">failed</span>'
+               : '<span class="kx">untested</span>';
+      html += '<button class="keyrow' + (k.def ? " on" : "") +
+        '" data-act="keydef" data-p="' + p + '" data-id="' + k.id + '">' +
+        '<span class="radio"></span>' + (i + 1) + ". " + esc(MahaKeys.mask(k.key)) +
+        flag + "</button>" +
+        '<div class="row" style="margin:-4px 0 10px">' +
+        '<button class="mini" data-act="keytest" data-p="' + p + '" data-id="' + k.id + '">test</button>' +
+        '<button class="mini danger" data-act="keydel" data-p="' + p + '" data-id="' + k.id + '">delete</button>' +
+        "</div>";
+    });
+  });
+  box.innerHTML = html || '<div class="empty">no keys yet, load a text file above</div>';
+  var f = $("setFoot");
+  if (f) f.innerHTML = MahaKeys.PROVIDERS.map(function (p) {
+    return p + ": " + (d[p] || []).length + " key(s)";
+  }).join("<br>") + "<br>keys are kept in a cookie on this device only";
+}
+
+function renderSettings() {
+  renderKeys();
+  pills("aaiModelRow", [{ v: "auto", l: "AUTO" },
+                        { v: "universal-3-5-pro", l: "3.5 pro" },
+                        { v: "universal-2", l: "universal-2" }], S.model, "aaimodel");
+  var an = $("aaiNote");
+  if (an) an.textContent = S.model === "auto"
+    ? "the language picks the model: 3.5 pro where supported, universal-2 otherwise. Croatian is only on universal-2."
+    : "fixed choice. AUTO is recommended: Croatian is not supported by 3.5 pro and would be rejected.";
+  pills("gemRow", [{ v: "gemini-2.5-pro", l: "PRO" },
+                   { v: "gemini-2.5-flash", l: "FLASH" },
+                   { v: "gemini-2.5-flash-lite", l: "LITE" }], GEM_MODEL, "gemmodel");
+}
+
+async function testKey(p, id) {
+  var d = MahaKeys.load(), e = (d[p] || []).filter(function (x) { return x.id === id; })[0];
+  if (!e) return;
+  msg("keyMsg", spin() + " testing");
+  var ok = false, note = "";
+  try {
+    if (p === "assemblyai") {
+      var r = await fetch(AAI + "/transcript?limit=1", { headers: { authorization: e.key } });
+      ok = r.ok; note = ok ? "key works" : (r.status === 401 ? "rejected" : "HTTP " + r.status);
+    } else if (p === "gemini") {
+      var g = await fetch("https://generativelanguage.googleapis.com/v1beta/models?key=" +
+                          encodeURIComponent(e.key));
+      ok = g.ok;
+      note = ok ? "key works" : "rejected — Google is retiring AIza keys, an AQ. key may be needed";
+    } else { note = "no browser test for this provider"; ok = null; }
+  } catch (err) { note = "no connection"; ok = false; }
+  e.ok = ok; e.tested = note; MahaKeys.save();
+  msg("keyMsg", note, ok ? "ok" : "err");
+  renderKeys();
+}
+
+/* ------------------------------------------------------------ actions --- */
+var ACT = {
+  recBtn: recPress,
+  cancelBtn: function () { stopRec(false); },
+  fileGoBtn: function () {
+    if (!S.pending) return msg("fileMsg", "choose a file first", "err");
+    transcribe(S.pending, "fileMsg", true);
+  },
+  cpSrc: function () { copy("srcText", "textMsg"); },
+  cpOut: function () { copy("outText", "textMsg"); },
+  cpTr: function () { copy("trOut", "trMsg"); },
+  btnGrammar: function () { textJob("grammar", "srcText", "outText", "textMsg"); },
+  btnReshape: function () { textJob("reshape", "srcText", "outText", "textMsg"); },
+  btnTranslate: function () { textJob("translate", "trIn", "trOut", "trMsg", S.to); },
+  toReader: function () {
+    var a = $("outText"), b = $("srcText");
+    var text = (a && a.value.trim()) || (b && b.value.trim()) || "";
+    if (!text) return msg("textMsg", "nothing to send", "err");
+    try { parent.postMessage({ maha: "toReader", text: text }, location.origin); } catch (e) {}
+    msg("textMsg", "sent to the reader", "ok");
+  },
+  btnTestAll: async function () {
+    var d = MahaKeys.load();
+    for (var i = 0; i < (d.assemblyai || []).length; i++) {
+      await testKey("assemblyai", d.assemblyai[i].id);
+    }
+    for (var j = 0; j < (d.gemini || []).length; j++) {
+      await testKey("gemini", d.gemini[j].id);
+    }
+    msg("keyMsg", "tested", "ok");
+  },
+  btnForget: function () {
+    if (!confirm("forget every key stored on this device?")) return;
+    MahaKeys.clearAll(); renderKeys(); msg("keyMsg", "keys forgotten", "ok");
+  }
+};
+
+function act(el) {
+  var a = el.dataset.act, id = el.dataset.id, p = el.dataset.p;
+  if (a === "keydef") {
+    var d = MahaKeys.load();
+    (d[p] || []).forEach(function (x) { x.def = (x.id === id); });
+    MahaKeys.save(); return renderKeys();
+  }
+  if (a === "keytest") return testKey(p, id);
+  if (a === "keydel") {
+    if (!confirm("delete this key?")) return;
+    var d2 = MahaKeys.load();
+    d2[p] = (d2[p] || []).filter(function (x) { return x.id !== id; });
+    if (d2[p].length && !d2[p].some(function (x) { return x.def; })) d2[p][0].def = true;
+    MahaKeys.save(); return renderKeys();
+  }
+  if (a === "aaimodel") { S.model = id; return renderSettings(); }
+  if (a === "gemmodel") { GEM_MODEL = id; return renderSettings(); }
+}
+
+/* --------------------------------------------------------------- boot --- */
+function boot() {
+  wireCommon(S, ACT, act);
+  scope(rec);
+  var fi = $("fileInput");
+  if (fi) fi.addEventListener("change", function () {
+    S.pending = (fi.files || [])[0] || null;
+    msg("fileMsg", S.pending ? S.pending.name + " chosen, press TRANSCRIBE" : "");
+  });
+  var kf = $("keyFile");
+  if (kf) kf.addEventListener("change", function () {
+    var f = (kf.files || [])[0]; if (!f) return;
+    var r = new FileReader();
+    r.onload = function () {
+      var res = MahaKeys.importText(String(r.result || ""));
+      var n = Object.keys(res.added).reduce(function (a, k) { return a + res.added[k]; }, 0);
+      var parts = Object.keys(res.added).map(function (k) { return res.added[k] + " " + k; });
+      var text = n ? "added " + parts.join(", ") : "no new keys in that file";
+      if (res.dupes) text += "  (" + res.dupes + " already stored)";
+      if (res.notes.length) text += "\n" + res.notes.join("\n");
+      if (!res.stored) text += "\ncookies are off, so these will be forgotten on reload";
+      msg("keyMsg", esc(text), n ? "ok" : "");
+      renderSettings();
+    };
+    r.readAsText(f);
+    kf.value = "";
+  });
+  if (!MahaKeys.cookiesEnabled()) document.body.classList.add("off");
+  renderSettings();
+  if (!MahaKeys.first("assemblyai"))
+    msg("recMsg", "no assemblyai key yet, load one in settings", "err");
+}
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
+else boot();
+</script>
+</body>
+</html>

@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="icon.svg">
+<title>Ma/Ba</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body class="anim">
+<div class="unit">
+
+  <div class="tabs">
+    <button class="pill on" data-pane="rdtext">text</button>
+    <button class="pill" id="pasteTab">paste</button>
+    <button class="pill" data-pane="rdlib">library</button>
+  </div>
+  <hr class="rule">
+
+  <div class="pane active" id="pane-rdtext">
+    <div class="langs voices" id="voiceRow"></div>
+    <div class="cprow">
+      <button class="mini" data-paste="rdIn">paste</button>
+      <button class="cp" id="cpIn">CP</button>
+      <button class="mini danger" data-clear="rdIn">clear</button>
+    </div>
+    <textarea id="rdIn" placeholder="paste the text to read" spellcheck="false"></textarea>
+    <button class="wide solid" id="rdGo">READ THIS</button>
+    <div class="msg" id="rdMsg"></div>
+  </div>
+
+  <div class="pane" id="pane-rdread">
+    <div class="langs voices" id="voiceRow2"></div>
+    <div class="cprow">
+      <button class="mini" id="rdPasteBtn">paste</button>
+      <button class="cp" id="cpDoc">CP</button>
+      <button class="mini danger" id="rdClearBtn">clear</button>
+    </div>
+    <div class="doc" id="doc"></div>
+    <textarea id="docEdit" style="display:none;min-height:200px"
+      placeholder="edit the text, then press done" spellcheck="false"></textarea>
+    <div class="editbar">
+      <button class="mini" data-paste="docEdit" id="editPaste" style="display:none">paste</button>
+      <button class="mini" id="editToggle">edit</button>
+    </div>
+    <div class="pair">
+      <button class="wide" id="rdPrev">&#8592;</button>
+      <button class="wide solid" id="rdPlay">PLAY</button>
+      <button class="wide" id="rdNext">&#8594;</button>
+    </div>
+    <div class="lbl">speed</div>
+    <div class="row" id="speedRow"></div>
+    <div class="msg" id="rdRMsg"></div>
+  </div>
+
+  <div class="pane" id="pane-rdlib">
+    <button class="wide" id="rdRefresh">REFRESH</button>
+    <div id="rdList"></div>
+  </div>
+
+</div>
+
+<script src="keys.js"></script>
+<script src="app.js"></script>
+<script>
+"use strict";
+/* ===========================================================================
+   Read, in the browser.
+
+   The desktop build synthesises each sentence with edge-tts on the server and
+   measures the word onsets off the waveform. A static page has no server, so
+   this uses the browser's own SpeechSynthesis engine instead — and that turns
+   out to be the better tool for the one thing that matters here.
+
+   `onboundary` fires with the exact character index the engine is *about* to
+   speak. The highlight is therefore reported by the speech engine itself,
+   frame-accurate by construction, with no clock to drift and no waveform to
+   analyse afterwards. The whole drift-correction apparatus the desktop build
+   needs simply does not apply.
+
+   The trade: no MP3 export, because the browser will not hand over the audio
+   it synthesises. Exporting is what the desktop build is for.
+
+   Which voices exist depends on the operating system, not on this page. macOS
+   and Windows both ship Croatian; some Linux and Android builds do not.
+=========================================================================== */
+var S = { pane: "rdtext", home: "rdtext" };
+var R = { text: "", sents: [], idx: 0, playing: false, editing: false,
+          voice: null, rate: 1.0, voices: [] };
+var LIB = "maha_library";
+
+/* ------------------------------------------------------------- voices --- */
+function loadVoices() {
+  var all = window.speechSynthesis ? speechSynthesis.getVoices() : [];
+  /* Croatian and English only, the same pair the desktop build offers. */
+  var want = all.filter(function (v) {
+    var l = (v.lang || "").toLowerCase();
+    return l.indexOf("hr") === 0 || l.indexOf("en") === 0;
+  });
+  var hr = want.filter(function (v) { return (v.lang || "").toLowerCase().indexOf("hr") === 0; });
+  var en = want.filter(function (v) { return (v.lang || "").toLowerCase().indexOf("en") === 0; });
+  R.voices = hr.slice(0, 2).concat(en.slice(0, 3));
+  if (!R.voice && R.voices.length) R.voice = R.voices[0].name;
+  renderVoices();
+}
+
+function renderVoices() {
+  var html = R.voices.length
+    ? R.voices.map(function (v) {
+        var tag = (v.lang || "").toLowerCase().indexOf("hr") === 0 ? "HR" : "EN";
+        return '<button class="pill' + (v.name === R.voice ? " on" : "") +
+               '" data-act="voice" data-id="' + esc(v.name) + '">' +
+               tag + " " + esc(v.name.replace(/\s*\(.*\)\s*/, "").slice(0, 14)) + "</button>";
+      }).join("")
+    : '<div class="empty">this browser reports no Croatian or English voices</div>';
+  ["voiceRow", "voiceRow2"].forEach(function (id) {
+    var e = $(id); if (e) e.innerHTML = html;
+  });
+  pills("speedRow", [0.75, 1, 1.25, 1.5, 1.75, 2].map(function (s) {
+    return { v: String(s), l: s + "x" };
+  }), String(R.rate), "speed");
+}
+
+function voiceObj() {
+  for (var i = 0; i < R.voices.length; i++) {
+    if (R.voices[i].name === R.voice) return R.voices[i];
+  }
+  return R.voices[0] || null;
+}
+
+/* ------------------------------------------------------------ reading --- */
+function splitSentences(t) {
+  return String(t || "").split(/(?<=[.!?\u2026])\s+/)
+    .map(function (s) { return s.trim(); })
+    .filter(Boolean);
+}
+
+function render() {
+  var d = $("doc"); if (!d) return;
+  d.innerHTML = R.sents.map(function (s, i) {
+    return '<span class="sent' + (i === R.idx ? " on" : "") +
+           '" data-act="sent" data-id="' + i + '" id="s' + i + '">' + esc(s) + " </span>";
+  }).join("");
+}
+
+/* Word spans are built only for the sentence being spoken, so a long text does
+   not create thousands that will never light up. */
+function wrap(i) {
+  var el = $("s" + i); if (!el || el.dataset.wrapped) return;
+  var s = R.sents[i], out = "", last = 0, rx = /\S+/g, m, n = 0;
+  while ((m = rx.exec(s)) !== null) {
+    out += esc(s.slice(last, m.index)) +
+           '<span class="w" id="w' + i + "_" + m.index + '">' + esc(m[0]) + "</span>";
+    last = m.index + m[0].length; n++;
+  }
+  out += esc(s.slice(last)) + " ";
+  el.innerHTML = out;
+  el.dataset.wrapped = "1";
+}
+
+function paint() {
+  $$(".sent").forEach(function (e, i) { e.classList.toggle("on", i === R.idx); });
+  var el = $("s" + R.idx);
+  if (el && el.scrollIntoView) el.scrollIntoView({ block: "center", behavior: "smooth" });
+}
+
+function speakFrom(i) {
+  if (!window.speechSynthesis) return msg("rdRMsg", "this browser has no speech engine", "err");
+  if (i < 0 || i >= R.sents.length) { stop(); return; }
+  speechSynthesis.cancel();
+  R.idx = i; paint(); wrap(i);
+
+  var u = new SpeechSynthesisUtterance(R.sents[i]);
+  var v = voiceObj();
+  if (v) { u.voice = v; u.lang = v.lang; }
+  u.rate = R.rate;
+
+  var lastSpan = null;
+  u.onboundary = function (ev) {
+    if (ev.name && ev.name !== "word") return;
+    /* charIndex is the exact position the engine is about to say. This is the
+       highlight: no clock, no drift, no correction. */
+    var el = $("w" + R.idx + "_" + ev.charIndex);
+    if (!el) return;
+    if (lastSpan) lastSpan.classList.remove("now");
+    el.classList.add("now");
+    lastSpan = el;
+  };
+  u.onend = function () {
+    if (lastSpan) lastSpan.classList.remove("now");
+    if (R.playing) speakFrom(R.idx + 1);
+  };
+  u.onerror = function () { stop(); };
+
+  R.playing = true;
+  var b = $("rdPlay"); if (b) b.textContent = "PAUSE";
+  speechSynthesis.speak(u);
+}
+
+function stop() {
+  R.playing = false;
+  if (window.speechSynthesis) speechSynthesis.cancel();
+  $$(".w.now").forEach(function (e) { e.classList.remove("now"); });
+  var b = $("rdPlay"); if (b) b.textContent = "PLAY";
+}
+
+function toggle() {
+  if (!R.sents.length) return;
+  if (R.playing) return stop();
+  speakFrom(R.idx);
+}
+
+/* Pasting is the whole gesture: nobody pastes text they did not want read. */
+function readText(text) {
+  text = String(text || "").trim();
+  if (!text) return msg("rdMsg", "nothing to read", "err");
+  R.text = text;
+  R.sents = splitSentences(text);
+  if (!R.sents.length) return msg("rdMsg", "nothing to read", "err");
+  R.idx = 0;
+  saveToLibrary(text);
+  render();
+  showPane("rdread");
+  speakFrom(0);
+  var b = $("rdIn"); if (b) b.value = "";
+  msg("rdRMsg", R.sents.length + " sentences", "ok");
+}
+
+async function pasteAndRead() {
+  var text = "";
+  try { text = await navigator.clipboard.readText(); } catch (e) { text = ""; }
+  text = (text || "").trim();
+  if (!text) {
+    showPane("rdread");
+    msg("rdRMsg", R.sents.length ? "" : "the clipboard is empty",
+        R.sents.length ? "" : "err");
+    return;
+  }
+  /* Already loaded: show it rather than starting over. Navigating must never
+     cost you the sentence you were listening to. */
+  if (R.sents.length && text === R.sents.join(" ")) { showPane("rdread"); return; }
+  readText(text);
+}
+
+function clearDoc() {
+  stop();
+  R.text = ""; R.sents = []; R.idx = 0;
+  var d = $("doc"); if (d) { d.innerHTML = ""; d.style.display = "block"; }
+  var e = $("docEdit"); if (e) { e.value = ""; e.style.display = "none"; }
+  var t = $("editToggle"); if (t) t.textContent = "edit";
+  R.editing = false;
+  msg("rdRMsg", "cleared", "ok");
+}
+
+/* ---- edit mode: the reading view is spans, so editing swaps in a textarea */
+function editOn() {
+  var d = $("doc"), e = $("docEdit"), t = $("editToggle"), p = $("editPaste");
+  if (!d || !e) return;
+  stop();
+  e.value = R.sents.join(" ");
+  d.style.display = "none"; e.style.display = "block";
+  if (p) p.style.display = "inline-flex";
+  if (t) t.textContent = "done";
+  R.editing = true;
+}
+function editOff() {
+  var d = $("doc"), e = $("docEdit"), t = $("editToggle"), p = $("editPaste");
+  if (!d || !e) return;
+  var text = e.value.trim();
+  e.style.display = "none"; d.style.display = "block";
+  if (p) p.style.display = "none";
+  if (t) t.textContent = "edit";
+  R.editing = false;
+  if (!text || text === R.sents.join(" ")) return;
+  readText(text);
+}
+
+/* ------------------------------------------------------------ library --- */
+function library() {
+  try { return JSON.parse(localStorage.getItem(LIB) || "[]"); } catch (e) { return []; }
+}
+function saveToLibrary(text) {
+  try {
+    var l = library();
+    if (l.length && l[0].text === text) return;
+    l.unshift({ id: String(Date.now()), when: Date.now(),
+                title: text.slice(0, 70), text: text });
+    localStorage.setItem(LIB, JSON.stringify(l.slice(0, 60)));
+  } catch (e) {}
+}
+function rdLibrary() {
+  var box = $("rdList"); if (!box) return;
+  var l = library();
+  box.innerHTML = l.length ? l.map(function (r) {
+    return '<div class="card"><div class="chead"><div class="cname">' +
+      esc(r.title) + "</div></div>" +
+      '<div class="cmeta">' + new Date(r.when).toLocaleString() + "</div>" +
+      '<div class="row" style="margin:7px 0 0">' +
+      '<button class="mini" data-act="libopen" data-id="' + r.id + '">open</button>' +
+      '<button class="mini danger" data-act="libdel" data-id="' + r.id + '">delete</button>' +
+      "</div></div>";
+  }).join("") : '<div class="empty">nothing read yet</div>';
+}
+window.rdLibrary = rdLibrary;
+
+/* ------------------------------------------------------------ actions --- */
+var ACT = {
+  pasteTab: function () { pasteAndRead(); },
+  rdPasteBtn: function () { pasteAndRead(); },
+  rdClearBtn: function () { clearDoc(); },
+  rdGo: function () {
+    var b = $("rdIn");
+    if (!b || !b.value.trim()) return msg("rdMsg", "paste or type some text first", "err");
+    readText(b.value);
+  },
+  rdPlay: function () { toggle(); },
+  rdPrev: function () { speakFrom(R.idx - 1); },
+  rdNext: function () { speakFrom(R.idx + 1); },
+  rdRefresh: function () { rdLibrary(); },
+  editToggle: function () { R.editing ? editOff() : editOn(); },
+  cpIn: function () { copy("rdIn", "rdMsg"); },
+  cpDoc: async function () {
+    var t = R.sents.join(" ");
+    if (!t) return msg("rdRMsg", "nothing to copy", "err");
+    try { await navigator.clipboard.writeText(t); } catch (e) {}
+    msg("rdRMsg", "copied", "ok");
+  }
+};
+
+function act(el) {
+  var a = el.dataset.act, id = el.dataset.id;
+  if (a === "voice") { R.voice = id; renderVoices();
+    if (R.playing) { stop(); speakFrom(R.idx); } return; }
+  if (a === "speed") { R.rate = parseFloat(id); renderVoices();
+    if (R.playing) { stop(); speakFrom(R.idx); } return; }
+  if (a === "sent") { R.playing = true; return speakFrom(parseInt(id, 10)); }
+  if (a === "libopen") {
+    var r = library().filter(function (x) { return x.id === id; })[0];
+    if (r) readText(r.text);
+    return;
+  }
+  if (a === "libdel") {
+    localStorage.setItem(LIB, JSON.stringify(library().filter(function (x) { return x.id !== id; })));
+    return rdLibrary();
+  }
+}
+
+/* text arriving from the transcribe frame */
+window.addEventListener("message", function (ev) {
+  if (ev.origin !== location.origin) return;
+  var d = ev.data || {};
+  if (d.maha !== "toReader" || !d.text) return;
+  readText(d.text);
+});
+
+function boot() {
+  wireCommon(S, ACT, act);
+  loadVoices();
+  if (window.speechSynthesis) speechSynthesis.onvoiceschanged = loadVoices;
+  rdLibrary();
+  var b = $("rdIn");
+  if (b) {
+    b.addEventListener("paste", function () { setTimeout(function () {
+      var v = $("rdIn"); if (v && v.value.trim()) readText(v.value);
+    }, 30); });
+  }
+}
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
+else boot();
+</script>
+</body>
+</html>

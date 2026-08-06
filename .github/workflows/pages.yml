@@ -1,0 +1,44 @@
+name: pages
+
+# Publishes the static site to GitHub Pages. No build step: the site is plain
+# HTML, CSS and JavaScript, which is the point — nothing to compile, nothing to
+# go stale, and it runs from any folder including a local one.
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Sanity check the pages
+        run: |
+          for f in index.html tx.html rd.html app.js keys.js app.css icon.svg; do
+            test -s "$f" || { echo "missing or empty: $f"; exit 1; }
+          done
+          node --check app.js
+          node --check keys.js
+          echo "all files present, shared scripts parse"
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: .
+      - id: deployment
+        uses: actions/deploy-pages@v4

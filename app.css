@@ -1,0 +1,149 @@
+
+:root{
+  --bg:#05070a; --unit:#090c11; --card:#0e131a; --line:#1a2430; --line-2:#243140;
+  --amber:#f5a623; --amber-hi:#ffb845; --amber-lo:#b4761a;
+  --prose:#ece0c4; --dim:#8b8067; --dim-2:#6f6752; --red:#ef4444;
+  --green:#3fbf6a;
+  --mono:ui-monospace,"JetBrains Mono","SF Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+*:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+html,body{margin:0;background:var(--bg);color:var(--prose);font-family:var(--mono);
+  min-height:100vh;-webkit-text-size-adjust:100%}
+body{display:flex;justify-content:center;align-items:flex-start;
+  padding:calc(10px + env(safe-area-inset-top)) 8px calc(10px + env(safe-area-inset-bottom))}
+.unit{width:100%;max-width:400px;background:var(--unit);border:1px solid var(--line);
+  border-radius:14px;padding:13px 12px 16px}
+
+/* ---- pills: fully rounded, generous, the whole visual language ---- */
+.pill{background:var(--card);border:1px solid var(--line);color:var(--dim);
+  font-family:var(--mono);font-size:13px;letter-spacing:.02em;padding:0 14px;height:42px;
+  line-height:1;border-radius:999px;cursor:pointer;white-space:nowrap;
+  display:inline-flex;align-items:center;justify-content:center;transition:none}
+.pill.on{background:var(--amber);border-color:var(--amber);color:#1a1204;font-weight:700}
+.pill:active{transform:scale(.98)}
+
+.top{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:9px}
+.top .pill{height:36px;font-size:11px;letter-spacing:.1em;font-weight:700}
+.gear{background:none;border:none;color:var(--dim);cursor:pointer;padding:6px;
+  font-size:19px;line-height:1}
+.gear.on{color:var(--amber)}
+
+.tabs{display:flex;gap:8px}
+.tabs .pill{flex:1;font-size:13px}
+.tabs .pill.rec{color:var(--red);font-weight:700;letter-spacing:.09em}
+.tabs .pill.rec.on{background:var(--amber);border-color:var(--amber);color:#1a1204}
+.tabs .pill.rec.live{background:#2b0c0c;border-color:var(--red);color:var(--red)}
+
+/* the dashed rule under the tabs, exactly as in the reference */
+.rule{border:0;border-top:1px dashed var(--line-2);margin:15px 0 12px}
+
+.langs{display:flex;gap:8px;margin-bottom:9px}
+.langs .pill{flex:1;font-size:13px;letter-spacing:.08em}
+
+.pane{display:none}.pane.active{display:block}
+
+/* ---- full width buttons ---- */
+.wide{display:flex;align-items:center;justify-content:center;width:100%;height:52px;
+  background:var(--card);border:1px solid var(--line);color:var(--dim);
+  font-family:var(--mono);font-size:14px;font-weight:700;letter-spacing:.1em;
+  border-radius:999px;cursor:pointer;margin-bottom:9px;text-align:center}
+.wide.solid{background:var(--amber);border-color:var(--amber);color:#1a1204}
+.wide.outline{border-color:var(--amber);color:var(--amber);background:#1a1206}
+.wide:active{transform:scale(.995)}
+.wide[disabled]{opacity:.45;cursor:not-allowed}
+.pair{display:flex;gap:9px}.pair .wide{flex:1;letter-spacing:.06em}
+
+/* ---- recording ---- */
+.clock{font-size:38px;text-align:center;letter-spacing:.02em;margin:14px 0 12px;
+  font-weight:700;color:var(--prose)}
+.clock small{font-size:19px;color:var(--dim);font-weight:400}
+canvas{width:100%;height:104px;display:block;background:var(--card);
+  border:1px solid var(--line);border-radius:12px;margin-bottom:16px}
+.xwrap{display:flex;justify-content:center;margin-bottom:14px}
+.xbtn{width:66px;height:66px;border-radius:16px;background:var(--card);
+  border:1px solid var(--line);color:var(--dim);font-size:26px;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;line-height:1}
+.xbtn:active{transform:scale(.96)}
+.xbtn[disabled]{opacity:.4;cursor:not-allowed}
+
+/* ---- the round copy button with its two flanking controls ---- */
+.cprow{display:flex;align-items:center;justify-content:space-between;margin:18px 0 12px}
+.cprow.right{justify-content:flex-end;gap:9px;margin:6px 0 8px}
+.cp{width:86px;height:86px;border-radius:50%;background:var(--amber);border:none;
+  color:#1a1204;font-family:var(--mono);font-size:24px;font-weight:700;cursor:pointer;
+  letter-spacing:.02em;flex:0 0 auto}
+.cp:active{transform:scale(.96)}
+.mini{background:var(--card);border:1px solid var(--line);color:var(--prose);
+  font-family:var(--mono);font-size:12px;padding:0 17px;height:40px;border-radius:999px;
+  cursor:pointer;display:inline-flex;align-items:center}
+.mini.danger{color:var(--red)}
+
+textarea{width:100%;min-height:176px;background:var(--card);border:1px solid var(--line);
+  color:var(--prose);font-family:var(--mono);font-size:12px;line-height:1.65;padding:13px;
+  border-radius:12px;resize:vertical;margin-bottom:11px;display:block}
+textarea::placeholder{color:var(--dim-2)}
+
+.lbl{font-size:11px;letter-spacing:.11em;color:var(--dim);margin:2px 0 7px;
+  text-transform:uppercase}
+.lbl.mid{text-align:center;margin:14px 0 8px}
+.row{display:flex;gap:8px;margin-bottom:9px}
+.row .pill{flex:1;font-size:12px}
+.row.wrap{flex-wrap:wrap}
+.note{font-size:11px;color:var(--dim);line-height:1.6;text-align:center;margin:8px 0}
+.msg{font-size:12px;line-height:1.6;margin:9px 0;min-height:15px;white-space:pre-wrap;
+  color:var(--dim);text-align:center}
+.msg.ok{color:var(--green)}.msg.err{color:var(--red)}
+.braille{display:inline-block;width:1ch;color:var(--amber);font-weight:700}
+.foot{font-size:11px;color:var(--dim);text-align:center;margin-top:16px;line-height:1.9}
+.foot b{color:var(--amber);font-weight:400}
+
+/* ---- key rows: a radio and a masked key, like the reference ---- */
+.keyrow{display:flex;align-items:center;gap:13px;width:100%;background:var(--card);
+  border:1px solid var(--line);border-radius:999px;padding:0 17px;height:52px;
+  cursor:pointer;margin-bottom:8px;color:var(--prose);font-family:var(--mono);
+  font-size:13px;text-align:left}
+.radio{width:21px;height:21px;border-radius:50%;border:2px solid var(--line-2);
+  flex:0 0 auto;position:relative}
+.keyrow.on .radio{border-color:var(--amber)}
+.keyrow.on .radio::after{content:"";position:absolute;inset:3px;border-radius:50%;
+  background:var(--amber)}
+.keyrow .kx{margin-left:auto;color:var(--dim);font-size:11px;flex:0 0 auto}
+.keyrow .kx.ok{color:var(--green)}.keyrow .kx.bad{color:var(--red)}
+.grp{font-size:18px;color:var(--prose);margin:16px 0 9px}
+
+.card{border:1px solid var(--line);border-radius:12px;padding:11px;margin-bottom:8px;
+  background:var(--card)}
+.chead{display:flex;justify-content:space-between;gap:9px;align-items:center}
+.cname{font-size:12px;flex:1 1 auto;word-break:break-word}
+.tag{font-size:10px;padding:4px 10px;border-radius:999px;border:1px solid var(--line);
+  color:var(--dim);letter-spacing:.05em}
+.tag.done{color:var(--green);border-color:var(--green)}
+.tag.working,.tag.queued{color:var(--amber);border-color:var(--amber)}
+.tag.failed{color:var(--red);border-color:var(--red)}
+.cmeta{font-size:11px;color:var(--dim);margin-top:5px;line-height:1.5}
+.bar{height:4px;background:var(--bg);border-radius:2px;margin-top:8px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--amber);width:0;transition:width .25s linear}
+.log{font-size:10px;line-height:1.6;color:var(--dim);background:var(--bg);
+  border:1px solid var(--line);border-radius:10px;padding:9px;margin-top:8px;
+  max-height:130px;overflow-y:auto;white-space:pre-wrap;text-align:left}
+.empty{font-size:12px;color:var(--dim);text-align:center;padding:22px}
+.offline{display:none;background:#2a1a06;border:1px solid var(--amber-lo);
+  color:var(--amber-hi);font-size:11px;border-radius:11px;padding:11px;margin-bottom:9px;
+  line-height:1.6}
+body.off .offline{display:block}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important}
+  body.anim .braille{animation:revert!important}
+}
+
+/* reader only */
+.doc{border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:11px;
+  max-height:46vh;overflow-y:auto;font-size:15px;line-height:2;background:var(--card)}
+.sent{cursor:pointer;color:var(--dim);transition:color .2s ease}
+.sent.on{color:var(--prose)}
+.sent.on .w.now{background:var(--amber);color:#1a1204;border-radius:4px;padding:0 3px}
+.langs.voices{flex-wrap:wrap}
+.langs.voices .pill{flex:1 1 44%;font-size:12px;letter-spacing:.02em}
+.editbar{display:flex;justify-content:flex-end;gap:8px;margin:-4px 0 10px}
+.wide.danger{color:var(--red);border-color:var(--red)}
